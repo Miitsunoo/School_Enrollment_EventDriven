@@ -1,146 +1,103 @@
 <?php
-	session_start();
-	
-	$getID=$_SESSION['userID'];
-	include('includes/conn.php');
-	include('logcheck.php');
-	
-	
-	$getprofile=mysql_query("SELECT * FROM studenttbl WHERE accountID = '$getID'");
-	$rows=mysql_fetch_array($getprofile);
-	
-	$getacc=mysql_query("SELECT * FROM usertbl WHERE ID = '$getID'");
-	$rowacc=mysql_fetch_array($getacc);
-	
-		$username=$rowacc['username'];
-		$password=$rowacc['password'];
-		
-		$course=$rows['course'];
-		$yrlvlsec=$rows['yearlvl'];
-		$snum=$rows['studnum'];
-		
-		$fname=$rows['fname'];
-		$minitial=$rows['minitial'];
-		$lname=$rows['lname'];
-		$fullname= $fname." ".$minitial." ".$lname;
-		
-		$_SESSION['studnum']=$rows['studnum'];
-		
-		
-	
-	
+session_start();
+include('logcheck.php');
+include('includes/conn.php');
+
+$connection = $GLOBALS['online_enroll_student_connection'];
+$accountId = (int)($_SESSION['userID'] ?? 0);
+$student = null;
+$error = '';
+$stmt = mysqli_prepare($connection, 'SELECT studnum, course, yearlvl FROM studenttbl WHERE accountID = ? LIMIT 1');
+if ($stmt) {
+	mysqli_stmt_bind_param($stmt, 'i', $accountId);
+	if (mysqli_stmt_execute($stmt)) {
+		$result = mysqli_stmt_get_result($stmt);
+		$student = $result ? mysqli_fetch_assoc($result) : null;
+	} else {
+		error_log('Unable to load student enrollment profile: ' . mysqli_stmt_error($stmt));
+		$error = 'We could not load your student profile. Please try again later.';
+	}
+	mysqli_stmt_close($stmt);
+} else {
+	error_log('Unable to prepare student enrollment profile query: ' . mysqli_error($connection));
+	$error = 'We could not load your student profile. Please try again later.';
+}
+
+$subjects = array();
+if ($student) {
+	$result = mysqli_query($connection, 'SELECT subjectcode, subjecttitle, description, numofunits, islab, istutorial, course_con FROM subjecttbl ORDER BY subjectcode ASC');
+	if ($result) {
+		while ($row = mysqli_fetch_assoc($result)) {
+			if (strcasecmp($row['course_con'] ?? '', $student['course']) === 0) {
+				$subjects[] = $row;
+			}
+		}
+	} else {
+		error_log('Unable to load enrollment subjects: ' . mysqli_error($connection));
+		$error = 'We could not load the subject list. Please try again later.';
+	}
+}
+if (empty($_SESSION['csrf_token'])) {
+	$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 ?>
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml">
+<!doctype html>
+<html lang="en">
 <head>
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-<title>John Paul College</title>
-
-
-<link href = "style.css" rel = "stylesheet" type = "text/css"/>
-
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Enroll | John Paul College</title>
+	<link href="style.css" rel="stylesheet" type="text/css">
 </head>
-
 <body>
-
-<div class='header'>
-</div>
-	<div align='left'>
-<nav class='container'>
-<?php
-include('includes/menu.php');
-?>
-</nav>
-</div>
-
-
-
-
-<div id="main">
+<header class="site-header">
+	<a class="brand" href="studentindex.php"><img src="../logo.jpg" alt="John Paul College crest"><span><strong>John Paul College</strong><small>Online Enrollment Portal</small></span></a>
+</header>
+<nav class="container"><?php include('includes/menu.php'); ?></nav>
+<main id="main">
 	<div class="shell">
-	<center>
-	<form class='cmxform' method='POST' action='showsubs.php'>
-	
-	
-	<fieldset>
-			<legend>Student Details</legend>
-			  <ol>
-			  <li>
-				  <label for="name"><b>Year Level:</b>  <?php echo $yrlvlsec; ?> ||</label>
-				  <label for="name"><b>Course:</b>  <?php echo $course; ?></label>
-				  <label for="name"><b>Sem:</b></label><select name='sem'><option value='1st Sem'>1st</option><option value='2nd Sem'>2nd</option></select>
-				  
-				</li>
-				
-  </ol>
-			<div><br></div>
-	</fieldset>
-	<fieldset>	
-			  <legend>List of Subjects</legend>
-			  <ol>
-			  <li>
-					<table border='1'>
-						<thead>
-							<th>Subject Code</th>
-							<th>Subject Title</th>
-							<th>Description</th>
-							<th>Number of Units</th>
-							<th>Select</th>
-						</thead>
-						<tbody>
-							<?php
-								$getsubjects=mysql_query("SELECT * FROM subjecttbl");
-								while($fetchsub=mysql_fetch_array($getsubjects))
-								{
-									echo"<tr>";
-										echo"<td width='120' align='center'>$fetchsub[subjectcode]</td>";
-										echo"<td width='120' align='center'>$fetchsub[subjecttitle]</td>";
-										echo"<td width='120' align='center'>$fetchsub[description]</td>";
-										echo"<td width='120' align='center'>$fetchsub[numofunits]</td>";
-										echo"<td  width='120' align='center'><input type='checkbox' name='subject[]' value='$fetchsub[subjectcode]'></td>";
-									echo"</tr>";
-								}
-								
-							
-							?>
-						</tbody>
-					</table>
-					<div>  <br></div>
-	 </fieldset>
-				
-
-<div align='center'><input type='submit' name='register' value='Enroll Selected'>&nbsp;&nbsp;
-<input type='reset' name='clear' value='Clear'></div>
-</form>
-</center>
+		<section class="page-heading">
+			<p class="eyebrow">STUDENT SERVICES</p>
+			<h1>Choose your subjects</h1>
+			<p>Review the subjects available for your course and submit a request for registrar approval.</p>
+		</section>
+		<?php if ($error !== ''): ?>
+			<p class="form-error" role="alert"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
+		<?php elseif (!$student): ?>
+			<section class="panel"><h2>Student profile unavailable</h2><p>Please contact the registrar to link your student profile to this account.</p></section>
+		<?php else: ?>
+			<section class="panel enrollment-meta">
+				<div><span>Course</span><strong><?php echo htmlspecialchars(strtoupper($student['course']), ENT_QUOTES, 'UTF-8'); ?></strong></div>
+				<div><span>Year / Section</span><strong><?php echo htmlspecialchars($student['yearlvl'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
+				<div><span>Student number</span><strong><?php echo htmlspecialchars($student['studnum'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
+			</section>
+			<?php if (!$subjects): ?>
+				<section class="panel"><h2>No subjects available</h2><p>There are currently no subjects listed for your course. Please check back or contact the registrar.</p></section>
+			<?php else: ?>
+				<form class="panel subject-picker" method="post" action="showsubs.php">
+					<input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+					<div class="table-wrap">
+						<table class="data-table">
+							<thead><tr><th>Subject</th><th>Description</th><th>Units</th><th>Options</th><th>Select</th></tr></thead>
+							<tbody>
+							<?php foreach ($subjects as $subject): ?>
+								<tr>
+									<td><strong><?php echo htmlspecialchars($subject['subjectcode'], ENT_QUOTES, 'UTF-8'); ?></strong><br><?php echo htmlspecialchars($subject['subjecttitle'], ENT_QUOTES, 'UTF-8'); ?></td>
+									<td><?php echo htmlspecialchars($subject['description'], ENT_QUOTES, 'UTF-8'); ?></td>
+									<td><?php echo (int)$subject['numofunits']; ?></td>
+									<td><?php echo !empty($subject['islab']) ? 'Lab ' : ''; ?><?php echo !empty($subject['istutorial']) ? 'Tutorial' : ''; ?><?php echo empty($subject['islab']) && empty($subject['istutorial']) ? '—' : ''; ?></td>
+									<td><label class="subject-choice"><input type="checkbox" name="subject[]" value="<?php echo htmlspecialchars($subject['subjectcode'], ENT_QUOTES, 'UTF-8'); ?>"><span class="sr-only">Select <?php echo htmlspecialchars($subject['subjectcode'], ENT_QUOTES, 'UTF-8'); ?></span></label></td>
+								</tr>
+							<?php endforeach; ?>
+							</tbody>
+						</table>
+					</div>
+					<div class="form-actions"><p>Review your selection before sending it to the registrar.</p><button class="button button-primary" type="submit">Review enrollment</button></div>
+				</form>
+			<?php endif; ?>
+		<?php endif; ?>
 	</div>
-	<div><br></div>
-</div>
-<!-- /Main -->
-
-<!-- Footer -->
-<div id="footer">
-	<div class="shell">
-		<!-- Mini Nav --> 
-		<div class="footer-navigation"> 
-		<?php
-			include('includes/menu2.php');
-		?>
-		</div> 
-		<!-- /Mini Nav --> 
-		
-		<!-- Copyrights --> 
-		<p class="right"> 
-			Copyright 2014 | Online Enrollment
-		</p> 
-		<!-- /Copyrights --> 
-		
-		<div class="cl">&nbsp;</div> 
-	</div>
-</div>
-
-
-
-
+</main>
+<footer id="footer"><div class="shell"><span>John Paul College · Online Enrollment</span><span>Learning with purpose</span></div></footer>
 </body>
 </html>

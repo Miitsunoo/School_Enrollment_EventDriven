@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS `studenttbl` (
   `datelastgrad` varchar(100) NOT NULL,
   `addresslastgrad` varchar(100) NOT NULL,
   PRIMARY KEY (`ID`)
-) ENGINE=MyISAM  DEFAULT CHARSET=latin1 AUTO_INCREMENT=3 ;
+) ENGINE=InnoDB  DEFAULT CHARSET=latin1 AUTO_INCREMENT=3 ;
 
 --
 -- Dumping data for table `studenttbl`
@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS `student_subject` (
   `totalunits` int(11) NOT NULL,
   `approved` varchar(100) NOT NULL,
   PRIMARY KEY (`ID`)
-) ENGINE=MyISAM  DEFAULT CHARSET=latin1 AUTO_INCREMENT=9 ;
+) ENGINE=InnoDB  DEFAULT CHARSET=latin1 AUTO_INCREMENT=9 ;
 
 --
 -- Dumping data for table `student_subject`
@@ -191,11 +191,11 @@ INSERT INTO `subjecttbl` (`ID`, `subjectcode`, `subjecttitle`, `numofunits`, `ro
 CREATE TABLE IF NOT EXISTS `usertbl` (
   `ID` int(11) NOT NULL AUTO_INCREMENT,
   `username` varchar(11) NOT NULL,
-  `password` varchar(11) NOT NULL,
+  `password` varchar(255) NOT NULL,
   `fullname` varchar(20) NOT NULL,
   `user_type` varchar(11) NOT NULL,
   PRIMARY KEY (`ID`)
-) ENGINE=MyISAM  DEFAULT CHARSET=latin1 AUTO_INCREMENT=7 ;
+) ENGINE=InnoDB  DEFAULT CHARSET=latin1 AUTO_INCREMENT=7 ;
 
 --
 -- Dumping data for table `usertbl`

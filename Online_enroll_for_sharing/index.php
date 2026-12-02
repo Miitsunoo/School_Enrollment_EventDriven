@@ -1,75 +1,91 @@
 <?php
 session_start();
-include('conn.php');
+require_once __DIR__ . '/conn.php';
 
-if(isset($_POST['submit']))
-{
-	$username=$_POST['username'];
-	$password=$_POST['password'];
-	
-		$check=mysql_query("SELECT * FROM usertbl WHERE username='$username' AND password='$password' LIMIT 1");
-		if(mysql_num_rows($check)==0)
-			{
-				echo"<script>window.alert('User doesn't exist please try again.')</script>";
-			}
-		else
-			{
-				while($rowval=mysql_fetch_array($check))
-					{
-						if($rowval['user_type']=='admin')
-							{
-								$_SESSION['username']='$rowval[username]';
-								$_SESSION['type']='admin';
-								$_SESSION['logcheck']=1;
-								echo"<script>window.alert('Successfully log in as Administrator')</script>";
-								echo"<script>window.location='Admin/adminindex.php'</script>";
-							}
-						else	
-							{
-								$_SESSION['username']='$rowval[username]';
-								$_SESSION['type']='student';
-									$_SESSION['logcheck']=1;
-								$_SESSION['userID']=$rowval['ID'];
-								echo"<script>window.alert('Successfully log in as Student')</script>";
-								echo"<script>window.location='student/studentindex.php'</script>";
-							}
+$error = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+	$usernameValue = $_POST['username'] ?? '';
+	$username = is_string($usernameValue) ? trim($usernameValue) : '';
+	$passwordValue = $_POST['password'] ?? '';
+	$password = is_string($passwordValue) ? $passwordValue : '';
+	$connection = $GLOBALS['online_enroll_connection'];
+	$stmt = mysqli_prepare($connection, 'SELECT ID, username, password, user_type FROM usertbl WHERE username = ? LIMIT 1');
+	$user = null;
+	if ($stmt) {
+		mysqli_stmt_bind_param($stmt, 's', $username);
+		if (!mysqli_stmt_execute($stmt)) {
+			error_log('Unable to verify login credentials: ' . mysqli_stmt_error($stmt));
+		} else {
+			$result = mysqli_stmt_get_result($stmt);
+			$user = $result ? mysqli_fetch_assoc($result) : null;
+		}
+		mysqli_stmt_close($stmt);
+	} else {
+		error_log('Unable to prepare login query: ' . mysqli_error($connection));
+	}
+
+	$verified = false;
+	if ($user) {
+		$passwordInfo = password_get_info((string)$user['password']);
+		if (!empty($passwordInfo['algo'])) {
+			$verified = password_verify((string)$password, (string)$user['password']);
+		} else {
+			$verified = hash_equals((string)$user['password'], (string)$password);
+			if ($verified) {
+				$upgradedPassword = password_hash((string)$password, PASSWORD_DEFAULT);
+				$upgrade = mysqli_prepare($connection, 'UPDATE usertbl SET password = ? WHERE ID = ? AND password = ?');
+				if ($upgrade) {
+					$userId = (int)$user['ID'];
+					mysqli_stmt_bind_param($upgrade, 'sis', $upgradedPassword, $userId, $user['password']);
+					if (!mysqli_stmt_execute($upgrade)) {
+						error_log('Unable to upgrade legacy password for account ' . $userId . ': ' . mysqli_stmt_error($upgrade));
 					}
+					mysqli_stmt_close($upgrade);
+				} else {
+					error_log('Unable to prepare legacy password upgrade: ' . mysqli_error($connection));
+				}
 			}
+		}
+	}
+	if ($verified) {
+		session_regenerate_id(true);
+		$_SESSION['username'] = $user['username'];
+		$_SESSION['type'] = $user['user_type'];
+		$_SESSION['userID'] = (int)$user['ID'];
+		$_SESSION['logcheck'] = 1;
+		header('Location: ' . ($user['user_type'] === 'admin' ? 'Admin/adminindex.php' : 'student/studentindex.php'));
+		exit;
+	}
+	$error = 'The username or password was not recognized. Please try again.';
 }
 ?>
 <!doctype html>
-<html>
+<html lang="en">
 <head>
-<title>LOGIN PAGE</title>
-
-<link href = "style.css" rel = "stylesheet" type = "text/css"/>
-
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Sign in | John Paul College</title>
+	<link href="style.css" rel="stylesheet" type="text/css">
 </head>
-<body>
-
-
-
-
-	<div class = "loginForm" align="center">
-	
-	<h1>&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbspSystem Login</h1>
-	
-<form method="POST">	
-<div style="float:left; margin-top: -40px; margin-left: 40px;">
-<img src="logo.jpg" width="160px" width="110px">
-</div>
-<div style="margin-left: auto; margin-right: auto;">
-	
-	</br>
-	<b>Username:</b>
-	<input type="text" class="text" required='required'  name="username"/>
-	</br></br>
-	<b>Password :</b>
-
-	<input type="password" class="text"  required='required' name="password"/>
-	</br></br>
-<input type="submit" name="submit" value="Login" class="btn"/>
-	</div>
-</form>
+<body class="login-page">
+	<main class="login-card">
+		<div class="login-brand">
+			<img src="logo.jpg" alt="John Paul College crest">
+			<p class="eyebrow">JOHN PAUL COLLEGE</p>
+			<h1>Welcome back</h1>
+			<p>Sign in to continue to the online enrollment portal.</p>
+		</div>
+		<form method="post" class="login-form">
+			<?php if ($error !== ''): ?>
+				<p class="form-error" role="alert"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
+			<?php endif; ?>
+			<label for="username">Username</label>
+			<input id="username" name="username" type="text" autocomplete="username" required>
+			<label for="password">Password</label>
+			<input id="password" name="password" type="password" autocomplete="current-password" required>
+			<button class="button button-primary" type="submit">Sign in</button>
+			<p class="login-note">Student and administrator accounts</p>
+		</form>
+	</main>
 </body>
 </html>

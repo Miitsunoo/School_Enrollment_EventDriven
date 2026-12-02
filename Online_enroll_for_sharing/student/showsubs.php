@@ -1,159 +1,172 @@
 <?php
 session_start();
-include('includes/conn.php');
 include('logcheck.php');
-	$stid=$_SESSION['studnum'];
-				$getprofile=mysql_query("SELECT * FROM studenttbl WHERE studnum = '$stid'");
-				$rows=mysql_fetch_array($getprofile);
-				
-if(isset($_POST['reg']))
-		{
-			$stid=$_SESSION['studnum'];
-			$values=$_POST['contents'];
-			$units=$_POST['units'];
-			
-				$insertenroll=mysql_query("INSERT INTO student_subject VALUES('','$stid','$values','$units','0')");
-				echo"<script>window.alert('Enrollment form was successfully sent to the system')</script>";
-				echo"<script>window.location='studentindex.php'</script>";
-			
-			
-		}	
-		
-?>
-<html>
-	<head>
-	<script type="text/javascript">
-$('.confirm').live('click', function(){
-    return confirm("Are you sure?");
-});
-</script>
-	<SCRIPT LANGUAGE="JavaScript"> 
-if (window.print) {
-document.write('<form><input type=button name=print value="Print" onClick="window.print()"></form>');
+include('includes/conn.php');
+
+$connection = $GLOBALS['online_enroll_student_connection'];
+$accountId = (int)($_SESSION['userID'] ?? 0);
+$stmt = mysqli_prepare($connection, 'SELECT studnum, course, yearlvl, fname, minitial, lname FROM studenttbl WHERE accountID = ? LIMIT 1');
+if (!$stmt) {
+	error_log('Unable to prepare enrollment profile query: ' . mysqli_error($connection));
+	http_response_code(500);
+	exit('Enrollment could not be loaded. Please try again later.');
 }
-</script>
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-<title>Enrollment Form</title>
+mysqli_stmt_bind_param($stmt, 'i', $accountId);
+if (!mysqli_stmt_execute($stmt)) {
+	error_log('Unable to load student profile for enrollment: ' . mysqli_stmt_error($stmt));
+	mysqli_stmt_close($stmt);
+	http_response_code(500);
+	exit('Enrollment could not be loaded. Please try again later.');
+}
+$result = mysqli_stmt_get_result($stmt);
+$student = $result ? mysqli_fetch_assoc($result) : null;
+mysqli_stmt_close($stmt);
+if (!$student) {
+	http_response_code(404);
+	exit('The student profile linked to this account could not be found.');
+}
 
-	<link href = "css/style2.css" rel = "stylesheet" type = "text/css"/>
-	<link rel="stylesheet" href="jquery-ui-1.10.4.custom/development-bundle/themes/base/jquery.ui.all.css">
-	<script src="jquery-ui-1.10.4.custom/js/jquery-1.10.2.js"></script>
-	<script src="jquery-ui-1.10.4.custom/development-bundle/ui/jquery.ui.core.js"></script>
-	<script src="jquery-ui-1.10.4.custom/development-bundle/ui/jquery.ui.widget.js"></script>
-	<script src="jquery-ui-1.10.4.custom/development-bundle/ui/jquery.ui.datepicker.js"></script>
-	<link rel="stylesheet" href="jquery-ui-1.10.4.custom/development-bundle/demos/demos.css">
+$error = '';
+$isSubmission = isset($_POST['submit_enrollment']);
+$submittedToken = $_POST['csrf_token'] ?? '';
+if (!isset($_SESSION['csrf_token']) || !is_string($submittedToken) || !hash_equals($_SESSION['csrf_token'], $submittedToken)) {
+	http_response_code(400);
+	exit('Your session expired. Return to subject selection and try again.');
+}
 
-	
-	</head>
-	
-	<body>
-		
-		<div align='center'><img width='130' height='100' src='../logo.jpg'></div><div align='center' style='margin-top: 20px; font-family: Georgia, &quot;Times New Roman&quot;, Times, serif;'>John Paul College<br>MG ANDAYA COMPOUND<br>Odiong, Roxas, Oriental Mindoro, Philippines</div></div><br>
-		<div align='center' style='margin-top: 20px; font-family: Georgia, &quot;Times New Roman&quot;, Times, serif;'> UNOFFICIAL ENROLLMENT FORM 
-		</div>
-		<div align='center' style='margin-top: 0px; font-family: Georgia, &quot;Times New Roman&quot;, Times, serif;'> <?php echo "$_POST[sem]"; ?> School Year 2015 - 2016
-		</div>
-		<div align='center' width='600px' style='margin-top:30px;'><?php echo  "<b>Student Name: </b>$rows[fname] $rows[minitial] $rows[lname]|| <b>Course: </b>$rows[course]|| <b>Year Level: </b>$rows[yearlvl]" ;?>
-		
-		<table border="2" align='center' width='800'>
-		<tr>
-				<td align='left' colspan='3'><b>ENTRANCE FEE</b> </td><td colspan='3' align='right'>2,050.00</td>
-		</tr>
-		<tr>
-				<td width="300" align="center"><b>Tuition</b></td>
-				<td width="200" align="center"><b>Number of Units</b></td>
-				<td width="200" align="center"><b>Per Unit</b></td>
-				<td width="200" align="center"><b>Tutorial</b></td>
-				<td width="200" align="center"><b>Lab</b></td>
-				<td width="200" align="center"><b>Room</b></td>
-				<td width="200" align="center"><b>Day</b></td>
-				<td width="200" align="center"><b>Time</b></td>
-				<td width="200" align="center"><b>Instructor</b></td>
-				<td width="200" align="center"><b>Total</b></td>
+$requestedCodes = $isSubmission ? ($_POST['selected_subjects'] ?? array()) : ($_POST['subject'] ?? array());
+if (!is_array($requestedCodes)) {
+	$requestedCodes = array();
+}
+$requestedCodes = array_values(array_unique(array_filter(array_map(function ($code) {
+	return is_string($code) ? trim($code) : '';
+}, $requestedCodes), function ($code) {
+	return $code !== '';
+})));
 
-			
-          </tr>
-              <tbody>
-			  <?php
-				
-				$alltext="";
-				$totalunits=0;
-				$totperlab=0;
-				foreach($_POST['subject'] as $item){
-			
-				$getcodes=mysql_query("SELECT * FROM subjecttbl WHERE subjectcode='$item'");
-			
-				$alltext=$alltext.",".$item;
+$availableSubjects = array();
+$result = mysqli_query($connection, 'SELECT subjectcode, subjecttitle, description, numofunits, room, time, instructor, day, islab, istutorial, course_con FROM subjecttbl ORDER BY subjectcode ASC');
+if (!$result) {
+	error_log('Unable to load subjects for enrollment: ' . mysqli_error($connection));
+	http_response_code(500);
+	exit('Subjects could not be loaded. Please try again later.');
+}
+while ($row = mysqli_fetch_assoc($result)) {
+	if (strcasecmp($row['course_con'], $student['course']) === 0) {
+		$availableSubjects[$row['subjectcode']] = $row;
+	}
+}
 
-				$subrow=mysql_fetch_array($getcodes);
-				
-					echo"<tr>";
-						echo"<td align='center'>$subrow[subjectcode]</td>";
-						echo"<td align='center'>$subrow[numofunits]</td>";
-						echo"<td align='center'>296</td>";
-						if($subrow['islab']==1)
-						{
-							
-							$lab=1500;
-							$lab2="1500";
-							$totperlab=$totperlab+1500;
-						}
-						else
-						{
-							$lab=0;
-							$lab2="";
-						}
-						if($subrow['istutorial']==1)
-						{
-							$tut=1500;
-							$tut2="1500";
-							$totperlab=$totperlab+1500;
-						}
-						else
-						{
-							$tut=0;
-							$tut2="";
-						}
-							echo"<td align='center'>$tut2</td>";
-							echo"<td align='center'>$lab2</td>";
-							echo"<td align='center'>$subrow[room]</td>";
-							echo"<td align='center'>$subrow[day]</td>";
-							echo"<td align='center'>$subrow[time]</td>";
-							echo"<td align='center'>$subrow[instructor]</td>";
-						$totrow=$subrow['numofunits'] * 296;
-						echo"<td align='right'>$totrow.00</td>";
-						$totalunits=$totalunits + $subrow['numofunits'];
-					echo"</tr>";
-					
-				
-				}
-				$value=($totalunits * 296) + 2050 +150+50+$totperlab;				
-				echo"
-						<tr>
-							<td colspan='6'></td>
-						</tr>
-						<tr>
-							<td align='left' colspan='5'><b>INTERNET</b></td><td align='right'>150.00</td>
-						</tr>
-						<tr>
-							<td align='left' colspan='5'><b>MISC</b></td><td align='right'>50.00</td>
-						</tr>
-					<tr>
-						<td align='left'><b>Total units</td><td colspan='4' align='left'> &nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp<b>$totalunits</b></td><td align='right' bgcolor='#00EE00'><b>P&nbsp&nbsp&nbsp&nbsp$value.00</b></td>
-					</tr>";
-			  ?>
-			</tbody>
-	</table>
-			<form method="POST" > 
-			<div style='margin-top:20px;'><input type='submit' name='reg' value='Submit Enrollment Form' onClick="return confirm('Are you sure?, Form will be submitted to the system');"></div>
-		</div>
-		<div align='center' style='margin-top:500px;' >
-		
-			<input type='hidden' name='contents' value="<?php echo $alltext; ?>">
-			<input type='hidden' name='units' value="<?php echo $totalunits; ?>">
-		</form>
-		<input type='button' onclick='window.print()'>
-		</div>
-	</body>
+$selectedSubjects = array();
+foreach ($requestedCodes as $code) {
+	if (isset($availableSubjects[$code])) {
+		$selectedSubjects[$code] = $availableSubjects[$code];
+	} else {
+		$error = 'One or more selected subjects are no longer available for your course. Please review your selection.';
+		break;
+	}
+}
+if (!$selectedSubjects && $error === '') {
+	$error = 'Select at least one subject before reviewing your enrollment.';
+}
 
+$totalUnits = 0;
+$extraFees = 0;
+foreach ($selectedSubjects as $subject) {
+	$totalUnits += (int)$subject['numofunits'];
+	$extraFees += (!empty($subject['islab']) ? 1500 : 0) + (!empty($subject['istutorial']) ? 1500 : 0);
+}
+$tuition = $totalUnits * 296;
+$total = $tuition + 2050 + 150 + 50 + $extraFees;
+
+if ($isSubmission && $error === '') {
+	$subjectCodes = implode(',', array_keys($selectedSubjects));
+	$status = '0';
+	$insert = mysqli_prepare($connection, 'INSERT INTO student_subject (studentID, subjects, totalunits, approved) VALUES (?, ?, ?, ?)');
+	if (!$insert) {
+		error_log('Unable to prepare enrollment submission: ' . mysqli_error($connection));
+		$error = 'Your enrollment request could not be saved. Please try again later.';
+	} else {
+		mysqli_stmt_bind_param($insert, 'ssis', $student['studnum'], $subjectCodes, $totalUnits, $status);
+		$saved = mysqli_stmt_execute($insert);
+		if (!$saved) {
+			error_log('Unable to save enrollment submission: ' . mysqli_stmt_error($insert));
+			$error = 'Your enrollment request could not be saved. Please try again later.';
+		}
+		mysqli_stmt_close($insert);
+		if ($saved) {
+			header('Location: enrollment-history.php?submitted=1');
+			exit;
+		}
+	}
+}
+?>
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Review enrollment | John Paul College</title>
+	<link href="style.css" rel="stylesheet" type="text/css">
+</head>
+<body>
+<header class="site-header">
+	<a class="brand" href="studentindex.php"><img src="../logo.jpg" alt="John Paul College crest"><span><strong>John Paul College</strong><small>Online Enrollment Portal</small></span></a>
+</header>
+<nav class="container"><?php include('includes/menu.php'); ?></nav>
+<main id="main">
+	<div class="shell">
+		<section class="page-heading">
+			<p class="eyebrow">ENROLLMENT REQUEST</p>
+			<h1>Review your selection</h1>
+			<p>Confirm your subject list and estimated fees before sending the request.</p>
+		</section>
+		<?php if ($error !== ''): ?>
+			<p class="form-error" role="alert"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
+			<a class="button button-secondary" href="enroll.php">Back to subjects</a>
+		<?php else: ?>
+			<section class="panel student-summary">
+				<p><strong><?php echo htmlspecialchars(trim($student['fname'].' '.$student['minitial'].' '.$student['lname']), ENT_QUOTES, 'UTF-8'); ?></strong></p>
+				<p><?php echo htmlspecialchars(strtoupper($student['course']), ENT_QUOTES, 'UTF-8'); ?> · <?php echo htmlspecialchars($student['yearlvl'], ENT_QUOTES, 'UTF-8'); ?> · <?php echo htmlspecialchars($student['studnum'], ENT_QUOTES, 'UTF-8'); ?></p>
+			</section>
+			<section class="panel">
+				<div class="table-wrap">
+					<table class="data-table">
+						<thead><tr><th>Subject</th><th>Units</th><th>Room / Schedule</th><th>Instructor</th><th>Estimated fee</th></tr></thead>
+						<tbody>
+						<?php foreach ($selectedSubjects as $code => $subject):
+							$subjectFee = ((int)$subject['numofunits'] * 296) + (!empty($subject['islab']) ? 1500 : 0) + (!empty($subject['istutorial']) ? 1500 : 0);
+							$scheduleParts = array_filter(array($subject['room'], trim($subject['day'].' '.$subject['time'])), function ($part) { return trim($part) !== ''; });
+						?>
+							<tr>
+								<td><strong><?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?></strong><br><?php echo htmlspecialchars($subject['subjecttitle'], ENT_QUOTES, 'UTF-8'); ?></td>
+								<td><?php echo (int)$subject['numofunits']; ?></td>
+								<td><?php echo htmlspecialchars(implode(' · ', $scheduleParts), ENT_QUOTES, 'UTF-8'); ?></td>
+								<td><?php echo htmlspecialchars($subject['instructor'], ENT_QUOTES, 'UTF-8'); ?></td>
+								<td>&#8369;<?php echo number_format($subjectFee, 2); ?></td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				</div>
+				<div class="fee-summary">
+					<p><?php echo $totalUnits; ?> total units · Tuition at &#8369;296 per unit</p>
+					<p>Entrance, internet, and miscellaneous fees: &#8369;2,250.00</p>
+					<strong>Estimated total: &#8369;<?php echo number_format($total, 2); ?></strong>
+				</div>
+				<p class="notice">This is an estimate based on the rates currently configured in the system. The registrar will review your request.</p>
+				<form method="post" class="form-actions">
+					<input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+					<?php foreach (array_keys($selectedSubjects) as $code): ?>
+						<input type="hidden" name="selected_subjects[]" value="<?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?>">
+					<?php endforeach; ?>
+					<a class="button button-secondary" href="enroll.php">Edit selection</a>
+					<button class="button button-primary" type="submit" name="submit_enrollment" value="1">Send to registrar</button>
+				</form>
+			</section>
+		<?php endif; ?>
+	</div>
+</main>
+<footer id="footer"><div class="shell"><span>John Paul College · Online Enrollment</span><span>Learning with purpose</span></div></footer>
+</body>
 </html>

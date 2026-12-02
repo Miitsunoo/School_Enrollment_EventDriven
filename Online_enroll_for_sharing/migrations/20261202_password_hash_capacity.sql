@@ -1,0 +1,4 @@
+ALTER TABLE usertbl MODIFY password VARCHAR(255) NOT NULL;
+ALTER TABLE usertbl ENGINE=InnoDB;
+ALTER TABLE studenttbl ENGINE=InnoDB;
+ALTER TABLE student_subject ENGINE=InnoDB;

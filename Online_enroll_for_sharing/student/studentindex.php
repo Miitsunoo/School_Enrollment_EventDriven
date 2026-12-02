@@ -1,132 +1,82 @@
 <?php
 session_start();
 include('logcheck.php');
+include('includes/conn.php');
+
+$connection = $GLOBALS['online_enroll_student_connection'];
+$accountId = (int)($_SESSION['userID'] ?? 0);
+$stmt = mysqli_prepare($connection, 'SELECT studnum, course, yearlvl, fname, minitial, lname FROM studenttbl WHERE accountID = ? LIMIT 1');
+if (!$stmt) {
+	error_log('Unable to prepare student dashboard profile query: ' . mysqli_error($connection));
+	http_response_code(500);
+	exit('Your dashboard could not be loaded. Please try again later.');
+}
+mysqli_stmt_bind_param($stmt, 'i', $accountId);
+mysqli_stmt_execute($stmt);
+$result = mysqli_stmt_get_result($stmt);
+$student = $result ? mysqli_fetch_assoc($result) : null;
+mysqli_stmt_close($stmt);
+
+$pending = 0;
+$approved = 0;
+if ($student) {
+	$stmt = mysqli_prepare($connection, "SELECT SUM(approved = '0') AS pending, SUM(approved = '1') AS approved FROM student_subject WHERE studentID = ?");
+	if (!$stmt) {
+		error_log('Unable to prepare student dashboard enrollment query: ' . mysqli_error($connection));
+		http_response_code(500);
+		exit('Your enrollment summary could not be loaded. Please try again later.');
+	}
+	mysqli_stmt_bind_param($stmt, 's', $student['studnum']);
+	mysqli_stmt_execute($stmt);
+	$result = mysqli_stmt_get_result($stmt);
+	$summary = $result ? mysqli_fetch_assoc($result) : null;
+	mysqli_stmt_close($stmt);
+	$pending = (int)($summary['pending'] ?? 0);
+	$approved = (int)($summary['approved'] ?? 0);
+}
 ?>
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml">
+<!doctype html>
+<html lang="en">
 <head>
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-<title>John Paul College</title>
-
-<link href = "style.css" rel = "stylesheet" type = "text/css"/>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Student portal | John Paul College</title>
+	<link href="style.css" rel="stylesheet" type="text/css">
 </head>
-
 <body>
-
-<div class='header'>
-</div>
-	
-<nav class='container'>
-<?php
-include('includes/menu.php');
-?>
-</nav>
-
-
-
-
-
-<div id="main">
+<header class="site-header">
+	<a class="brand" href="studentindex.php"><img src="../logo.jpg" alt="John Paul College crest"><span><strong>John Paul College</strong><small>Online Enrollment Portal</small></span></a>
+</header>
+<nav class="container"><?php include('includes/menu.php'); ?></nav>
+<main id="main">
 	<div class="shell">
-		<!-- Box -->
-		<div class="box">
-			<h2>Welcome Student</h2>
-			
-			<div class="entry">
-				 <p><b>John Paul College</b></font></p>
-		<br><b>Mission:</b></font>
-        <p> A center of learning and academic excellence in the Province of Oriental Mindoro</p>
-        <br><b>Vision:</b></font>
-        <p>John Paul College is committed to achieve lasting improvements in education and in the lives of the people by producing students who have the ability to think critically, create, lead, compete and excel towards full development of the family, community and global environment</p>
-			</div>
-			
-		</div>
-		<!-- /Box -->
-		<!-- Box -->
-		<div class="box">
-			<h2>Latest Events</h2>
-			
-			<div class="entry">
-				<!-- News -->	
-				<div class="news">
-					<ul>
-						<li>
-							<div class="post-image">
-								<a href="#"><img src="news1.jpg" width='90' height='70' alt="" /></a>
-							</div>
-							<div class="post-data">
-								<h5><a href="#">September 11th, 2010</a></h5>
-								<p>Nam scelerisque mi ut leo eleifend imperdiet. Donec at molestie diam. Etiam quam nisi, elementum sed commodo, posuere <a href="#">&hellip;</a></p>
-							</div>
-							<div class="cl">&nbsp;</div>
-						</li>
-						
-						<li class="last">
-							<div class="post-image">
-								<a href="#"><img src="news2.jpg" width='90' height='70'  alt="" /></a>
-							</div>
-							<div class="post-data">
-								<h5><a href="#">September 10th, 2010</a></h5>
-								<p>Nam scelerisque mi ut leo eleifend imperdiet. Donec at molestie diam. Etiam quam nisi, elementum sed commodo, posuere <a href="#">&hellip;</a></p>
-							</div>
-							<div class="cl">&nbsp;</div>
-						</li>
-					</ul>
-				</div>
-				<!-- /News -->
-			</div>
-			
-			<div class="buttons">
-				<a href="#" class="button"><span>Read More</span></a>
-			</div>
-		</div>
-		<!-- /Box -->
-		<!-- Box -->
-		<div class="box last-box">
-			<h2>Programs</h2>
-			
-			<div class="entry bullet-list">
-				<ul>
-					  <li><a href="#">CHED COURSES</a></li>
-	                    <li><a href="#">TESDA COURSES</a></li>
-				</ul>
-				<div class="post-image">
-								<a href="#"><img src="news3.jpg" width='100' height='100' alt="" /></a>
-								<a href="#"><img src="news4.jpg" width='100' height='100' alt="" /></a>
-							</div>
-			</div>
-		
-		</div>
-		<!-- /Box -->
-		<div class="cl">&nbsp;</div>
+		<?php if (!$student): ?>
+			<section class="panel empty-state"><h1>Student profile not linked</h1><p>Your account is active, but no student record is connected yet. Please contact the registrar.</p></section>
+		<?php else: ?>
+			<section class="dashboard-intro">
+				<div><p class="eyebrow">STUDENT PORTAL</p><h1>Welcome, <?php echo htmlspecialchars($student['fname'], ENT_QUOTES, 'UTF-8'); ?></h1><p><?php echo htmlspecialchars(strtoupper($student['course']), ENT_QUOTES, 'UTF-8'); ?> · <?php echo htmlspecialchars($student['yearlvl'], ENT_QUOTES, 'UTF-8'); ?> · Student no. <?php echo htmlspecialchars($student['studnum'], ENT_QUOTES, 'UTF-8'); ?></p></div>
+				<a class="button button-primary" href="enroll.php">Start enrollment</a>
+			</section>
+			<section class="dashboard-stats" aria-label="Your enrollment summary">
+				<article class="stat-card"><span>Pending review</span><strong><?php echo $pending; ?></strong><a href="enrollment-history.php">Track requests</a></article>
+				<article class="stat-card"><span>Approved requests</span><strong><?php echo $approved; ?></strong><a href="enrollment-history.php">View status</a></article>
+				<article class="stat-card"><span>Student profile</span><strong class="stat-word">Up to date</strong><a href="studentprofile.php">View profile</a></article>
+			</section>
+			<section class="dashboard-grid">
+				<article class="panel dashboard-card">
+					<p class="eyebrow">GET STARTED</p><h2>Your enrollment, step by step</h2>
+					<ol class="steps-list"><li><strong>Choose your subjects</strong><span>Select available classes for your course.</span></li><li><strong>Review your request</strong><span>Check your subjects, units, and estimated fees.</span></li><li><strong>Track registrar review</strong><span>Follow progress in your Enrollment Status tab.</span></li></ol>
+					<a class="button button-secondary" href="enrollment-history.php">View enrollment status</a>
+				</article>
+				<article class="panel dashboard-card campus-card">
+					<p class="eyebrow">JOHN PAUL COLLEGE</p><h2>Learning with purpose</h2>
+					<img src="brochure.jpg" alt="John Paul College academic programs">
+					<p class="muted-copy">Focused on academic excellence and the growth of our community.</p>
+				</article>
+			</section>
+		<?php endif; ?>
 	</div>
-  <div><br></div>
-</div>
-<!-- /Main -->
-
-<!-- Footer -->
-<div id="footer">
-	<div class="shell">
-		<!-- Mini Nav --> 
-		<div class="footer-navigation"> 
-			<?php
-include('includes/menu2.php');
-?>
-		</div> 
-		<!-- /Mini Nav --> 
-		
-		<!-- Copyrights --> 
-		<p class="right"> 
-			Copyright 2014 | Online Enrollment
-		</p> 
-		<!-- /Copyrights --> 
-		
-		<div class="cl">&nbsp;</div> 
-	</div>
-</div>
-
-
-
-
+</main>
+<footer id="footer"><div class="shell"><span>John Paul College · Online Enrollment</span><span>Learning with purpose</span></div></footer>
 </body>
 </html>

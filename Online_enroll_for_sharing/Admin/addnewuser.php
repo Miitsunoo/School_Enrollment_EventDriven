@@ -4,6 +4,10 @@
 	include('includes/conn.php');
 	$connection=$GLOBALS['online_enroll_admin_connection'];
 	$editId=isset($_GET['accid']) && ctype_digit((string)$_GET['accid']) ? (int)$_GET['accid'] : 0;
+	$error='';
+	if (empty($_SESSION['csrf_token'])) {
+		$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+	}
 	$userRow=null;
 	$studentRow=null;
 	if($editId)
@@ -19,9 +23,12 @@
 	}
 	if(isset($_POST['register']))
 	{
+		$token=$_POST['csrf_token'] ?? '';
 		$editId=isset($_POST['accid']) && ctype_digit((string)$_POST['accid']) ? (int)$_POST['accid'] : 0;
-		$username=trim($_POST['username']);
-		$password=$_POST['password'];
+		$usernameValue=$_POST['username'] ?? '';
+		$username=is_string($usernameValue) ? trim($usernameValue) : '';
+		$passwordValue=$_POST['password'] ?? '';
+		$password=is_string($passwordValue) ? $passwordValue : '';
 		$course=$_POST['course'];
 		$yrlvlsec=$_POST['yrlvlsec'];
 		$snum=$_POST['snum'];
@@ -47,48 +54,99 @@
 		$yrlast=$_POST['yrlast'];
 		$gradaddresslast=$_POST['address2'];
 
+		if (!is_string($token) || !hash_equals($_SESSION['csrf_token'], $token)) {
+			http_response_code(400);
+			$error = 'This form expired. Refresh the page and try again.';
+		} elseif ($username === '' || strlen($username) > 11 || ((!$editId || $password !== '') && strlen($password) < 8)) {
+			$error = 'Enter a username of up to 11 characters and choose a password with at least 8 characters.';
+		} else {
 		mysqli_begin_transaction($connection);
 		$ok=true;
 		if($editId)
 		{
-			$result=mysqli_query($connection, "SELECT accountID FROM studenttbl WHERE ID=$editId");
-			$row=mysqli_fetch_assoc($result);
+			$stmt=mysqli_prepare($connection, "SELECT accountID FROM studenttbl WHERE ID=?");
+			if (!$stmt) {
+				error_log('Unable to prepare student account lookup: ' . mysqli_error($connection));
+				$ok=false;
+			} else {
+			mysqli_stmt_bind_param($stmt, 'i', $editId);
+			$lookupOk=mysqli_stmt_execute($stmt);
+			$result=$lookupOk ? mysqli_stmt_get_result($stmt) : false;
+			$row=$result ? mysqli_fetch_assoc($result) : null;
+			mysqli_stmt_close($stmt);
 			$accountId=$row ? (int)$row['accountID'] : 0;
-			$stmt=mysqli_prepare($connection, "UPDATE usertbl SET username=?, password=?, fullname=? WHERE ID=?");
-			mysqli_stmt_bind_param($stmt,'sssi',$username,$password,$fullname,$accountId);
-			$ok=$ok && mysqli_stmt_execute($stmt);
-			mysqli_stmt_close($stmt);
-			$stmt=mysqli_prepare($connection, "UPDATE studenttbl SET studnum=?, fname=?, minitial=?, lname=?, address=?, contact=?, emailaddress=?, birthdate=?, course=?, yearlvl=?, gender=?, fathername=?, mothername=?, guardianname=?, birthplace=?, civilstatus=?, elemschool=?, dategradelem=?, hsschool=?, datehsgrad=?, lastgrad=?, datelastgrad=?, addresslastgrad=? WHERE ID=?");
-			mysqli_stmt_bind_param($stmt,'sssssssssssssssssssssssi',$snum,$fname,$minitial,$lname,$address,$cnum,$email,$bdate,$course,$yrlvlsec,$gender,$fathername,$mothername,$guardianname,$bplace,$civilstatus,$elemschool,$yrelem,$hsschool,$yrgradhs,$lastschool,$yrlast,$gradaddresslast,$editId);
-			$ok=$ok && mysqli_stmt_execute($stmt);
-			mysqli_stmt_close($stmt);
+			if (!$accountId) { $ok=false; }
+			}
+			if ($password !== '') {
+				$storedPassword = password_hash($password, PASSWORD_DEFAULT);
+				$stmt=mysqli_prepare($connection, "UPDATE usertbl SET username=?, password=?, fullname=? WHERE ID=?");
+				if ($stmt) { mysqli_stmt_bind_param($stmt,'sssi',$username,$storedPassword,$fullname,$accountId); }
+			} else {
+				$stmt=mysqli_prepare($connection, "UPDATE usertbl SET username=?, fullname=? WHERE ID=?");
+				if ($stmt) { mysqli_stmt_bind_param($stmt,'ssi',$username,$fullname,$accountId); }
+			}
+			if (!$stmt) {
+				error_log('Unable to prepare student account update: ' . mysqli_error($connection));
+				$ok=false;
+			} else {
+				$ok=$ok && mysqli_stmt_execute($stmt);
+				if (!$ok) { error_log('Unable to update student account: ' . mysqli_stmt_error($stmt)); }
+				mysqli_stmt_close($stmt);
+			}
+			if ($ok) {
+				$stmt=mysqli_prepare($connection, "UPDATE studenttbl SET studnum=?, fname=?, minitial=?, lname=?, address=?, contact=?, emailaddress=?, birthdate=?, course=?, yearlvl=?, gender=?, fathername=?, mothername=?, guardianname=?, birthplace=?, civilstatus=?, elemschool=?, dategradelem=?, hsschool=?, datehsgrad=?, lastgrad=?, datelastgrad=?, addresslastgrad=? WHERE ID=?");
+				if ($stmt) {
+					mysqli_stmt_bind_param($stmt,'sssssssssssssssssssssssi',$snum,$fname,$minitial,$lname,$address,$cnum,$email,$bdate,$course,$yrlvlsec,$gender,$fathername,$mothername,$guardianname,$bplace,$civilstatus,$elemschool,$yrelem,$hsschool,$yrgradhs,$lastschool,$yrlast,$gradaddresslast,$editId);
+					$ok=mysqli_stmt_execute($stmt);
+					if (!$ok) { error_log('Unable to update student profile: ' . mysqli_stmt_error($stmt)); }
+					mysqli_stmt_close($stmt);
+				} else {
+					error_log('Unable to prepare student profile update: ' . mysqli_error($connection));
+					$ok=false;
+				}
+			}
 		}
 		else
 		{
+			$storedPassword = password_hash($password, PASSWORD_DEFAULT);
 			$stmt=mysqli_prepare($connection, "INSERT INTO usertbl (username,password,fullname,user_type) VALUES (?,?,?,'student')");
-			mysqli_stmt_bind_param($stmt,'sss',$username,$password,$fullname);
-			$ok=$ok && mysqli_stmt_execute($stmt);
-			$accountId=mysqli_insert_id($connection);
-			mysqli_stmt_close($stmt);
+			if ($stmt) {
+				mysqli_stmt_bind_param($stmt,'sss',$username,$storedPassword,$fullname);
+				$ok=mysqli_stmt_execute($stmt);
+				if (!$ok) { error_log('Unable to create student login: ' . mysqli_stmt_error($stmt)); }
+				$accountId=mysqli_insert_id($connection);
+				mysqli_stmt_close($stmt);
+			} else {
+				error_log('Unable to prepare student login creation: ' . mysqli_error($connection));
+				$ok=false;
+				$accountId=0;
+			}
 			if($ok)
 			{
 				$stmt=mysqli_prepare($connection, "INSERT INTO studenttbl (accountID,studnum,fname,minitial,lname,address,contact,emailaddress,birthdate,course,yearlvl,gender,fathername,mothername,guardianname,birthplace,civilstatus,elemschool,dategradelem,hsschool,datehsgrad,lastgrad,datelastgrad,addresslastgrad) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-				mysqli_stmt_bind_param($stmt,'isssssssssssssssssssssss',$accountId,$snum,$fname,$minitial,$lname,$address,$cnum,$email,$bdate,$course,$yrlvlsec,$gender,$fathername,$mothername,$guardianname,$bplace,$civilstatus,$elemschool,$yrelem,$hsschool,$yrgradhs,$lastschool,$yrlast,$gradaddresslast);
-				$ok=mysqli_stmt_execute($stmt);
-				mysqli_stmt_close($stmt);
+				if ($stmt) {
+					mysqli_stmt_bind_param($stmt,'isssssssssssssssssssssss',$accountId,$snum,$fname,$minitial,$lname,$address,$cnum,$email,$bdate,$course,$yrlvlsec,$gender,$fathername,$mothername,$guardianname,$bplace,$civilstatus,$elemschool,$yrelem,$hsschool,$yrgradhs,$lastschool,$yrlast,$gradaddresslast);
+					$ok=mysqli_stmt_execute($stmt);
+					if (!$ok) { error_log('Unable to create student profile: ' . mysqli_stmt_error($stmt)); }
+					mysqli_stmt_close($stmt);
+				} else {
+					error_log('Unable to prepare student profile creation: ' . mysqli_error($connection));
+					$ok=false;
+				}
 			}
 		}
 		if($ok)
 		{
 			mysqli_commit($connection);
-			echo"<script>window.alert('Successfully ".($editId?'updated':'created')." user account')</script>";
+			header('Location: userreg.php?saved=1');
+			exit;
 		}
 		else
 		{
 			mysqli_rollback($connection);
-			echo"<script>window.alert('Unable to save user account')</script>";
+			$error='The student account could not be saved. Please review the details and try again.';
 		}
-		echo"<script>window.location='userreg.php'</script>";
+		}
 	}
 	
 	
@@ -123,6 +181,8 @@ include('includes/menu1.php');
 	<div class="shell">
 	<center>
 	<form class='cmxform' method='POST'>
+	<input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+	<?php if($error!==''){ echo '<p class="form-error" role="alert">'.htmlspecialchars($error, ENT_QUOTES, 'UTF-8').'</p>'; } ?>
 	<input type='hidden' name='accid' value='<?php echo $editId;?>'>
 	<fieldset>
 			<legend>Account Details</legend>
@@ -131,7 +191,7 @@ include('includes/menu1.php');
 				  <label for="name">UserName<em>*</em></label>
 				  <input type='text' required='required' maxlength='50' id="name" name='username' value="<?php echo htmlspecialchars($userRow['username'] ?? '');?>"/>
 				  <label for="name">Password<em>*</em></label>
-				  <input type='password' required='required' maxlength='50' id="name" name='password' value="<?php echo htmlspecialchars($userRow['password'] ?? '');?>" />
+				  <input type='password' <?php echo $editId ? '' : 'required'; ?> minlength='8' maxlength='72' id="name" name='password' autocomplete="new-password" placeholder="<?php echo $editId ? 'Leave blank to keep current password' : 'At least 8 characters'; ?>" value="" />
 				</li>
 				
   </ol>

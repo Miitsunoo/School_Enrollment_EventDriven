@@ -1,7 +1,7 @@
 <?php
-error_reporting(E_ALL);
 session_start();
-unset($_SESSION['id']);
+$_SESSION = array();
 session_destroy();
-echo "<script language='javascript'>window.location='../../index.php';</script>";
+header('Location: ../../index.php');
+exit;
 ?>
