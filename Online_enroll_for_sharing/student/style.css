@@ -29,7 +29,7 @@ img { max-width: 100%; }
 	overflow: hidden;
 	border: 0;
 	border-radius: 18px;
-	background: linear-gradient(90deg, rgba(14, 43, 73, .86), rgba(15, 54, 91, .2)), url("header.jpg") center 48% / cover no-repeat;
+	background: linear-gradient(90deg, rgba(14, 43, 73, .86), rgba(15, 54, 91, .2)), url("header.jpg?v=20261204-1") center 48% / cover no-repeat;
 	box-shadow: 0 14px 36px rgba(27, 55, 80, .16);
 }
 .site-header { display: flex; align-items: flex-end; padding: 26px 36px; }

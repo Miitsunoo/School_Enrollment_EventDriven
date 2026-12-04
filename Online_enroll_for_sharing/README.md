@@ -1,4 +1,4 @@
-# John Paul College Online Enrollment
+# Pinaasa National High School Online Enrollment
 
 A PHP and MySQL enrollment portal for students and administrators.
 
@@ -56,4 +56,4 @@ Students choose subjects for their course, review the calculated unit and fee es
 
 The fee estimate uses the existing rates in `student/showsubs.php` (296 per unit, plus the configured fixed and lab/tutorial charges); confirm those rates with the registrar before using them for actual billing. The legacy schema does not record an enrollment term or submission timestamp, so the status page shows request order rather than dates.
 
-The portal uses the included campus and crest images for its school-themed interface.
+The portal uses the included Pinaasa National High School campus, brochure, and seal images for its school-themed interface.

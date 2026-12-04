@@ -51,10 +51,10 @@
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-<title>John Paul College</title>
+<title>Student Profile | Pinaasa National High School</title>
 
 
-<link href = "style.css" rel = "stylesheet" type = "text/css"/>
+<link href = "style.css?v=20261204-1" rel = "stylesheet" type = "text/css"/>
 
 </head>
 
@@ -90,7 +90,7 @@ include('includes/menu.php');
 	</fieldset>
 	
 	<fieldset>
-			<legend><h4>College Details</h4></legend>
+			<legend><h4>School Details</h4></legend>
 			  <ol>
 			  <li>
 				  <label for="name">Student Number: </label>

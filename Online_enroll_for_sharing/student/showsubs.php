@@ -106,12 +106,12 @@ if ($isSubmission && $error === '') {
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Review enrollment | John Paul College</title>
-	<link href="style.css" rel="stylesheet" type="text/css">
+	<title>Review enrollment | Pinaasa National High School</title>
+	<link href="style.css?v=20261204-1" rel="stylesheet" type="text/css">
 </head>
 <body>
 <header class="site-header">
-	<a class="brand" href="studentindex.php"><img src="../logo.jpg" alt="John Paul College crest"><span><strong>John Paul College</strong><small>Online Enrollment Portal</small></span></a>
+	<a class="brand" href="studentindex.php"><img src="../logo.jpg?v=20261204-1" alt="Pinaasa National High School seal"><span><strong>Pinaasa National High School</strong><small>Online Enrollment Portal</small></span></a>
 </header>
 <nav class="container"><?php include('includes/menu.php'); ?></nav>
 <main id="main">
@@ -167,6 +167,6 @@ if ($isSubmission && $error === '') {
 		<?php endif; ?>
 	</div>
 </main>
-<footer id="footer"><div class="shell"><span>John Paul College · Online Enrollment</span><span>Learning with purpose</span></div></footer>
+<footer id="footer"><div class="shell"><span>Pinaasa National High School · Online Enrollment</span><span>Tahanan ng mga Nangangarap at Umaasa</span></div></footer>
 </body>
 </html>

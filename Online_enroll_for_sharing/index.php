@@ -64,14 +64,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Sign in | John Paul College</title>
-	<link href="style.css" rel="stylesheet" type="text/css">
+	<title>Sign in | Pinaasa National High School</title>
+	<link href="style.css?v=20261204-1" rel="stylesheet" type="text/css">
 </head>
 <body class="login-page">
 	<main class="login-card">
 		<div class="login-brand">
-			<img src="logo.jpg" alt="John Paul College crest">
-			<p class="eyebrow">JOHN PAUL COLLEGE</p>
+			<img src="logo.jpg?v=20261204-1" alt="Pinaasa National High School seal">
+			<p class="eyebrow">PINAASA NATIONAL HIGH SCHOOL</p>
 			<h1>Welcome back</h1>
 			<p>Sign in to continue to the online enrollment portal.</p>
 		</div>
